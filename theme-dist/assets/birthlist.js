@@ -188,7 +188,7 @@ const Identity = (() => {
 /* =====================================================================
    טעינת הנתונים — תמיד שתי משיכות, בסדר הזה (מסמך 23 פרק 2)
    ===================================================================== */
-let DATA = null, VERSION = null, STORES = {}, ITEMS = [], MODELS = [], CATS = [];
+let DATA = null, VERSION = null, STORES = {}, ITEMS = [], ALL_ITEMS = [], MODELS = [], CATS = [];
 let modelsByItem = {}, modelById = {}, itemById = {}, hiddenByItem = {};
 let OVERRIDES = { v:1, models:{} }, IS_ADMIN = false, RAW_MODELS = null, RAW_IDS = new Set();
 
@@ -261,20 +261,38 @@ function itemEdits(rows){
   const byId = {}; items.forEach(i => byId[i.id] = i);
   for (const [k, v] of Object.entries(ov.ren || {})) { const it = byId[+k], n = cleanName(v); if (it && nameOk(n)) it.n = n; }
   for (const [k, v] of Object.entries(ov.tag || {})) { const it = byId[+k]; if (it && ITEM_TAGS.includes(v)) it.t = v; }
+  // 7ד: הסתרה ואיחוד — אותם כללים כמו בשלבים 5–6 של apply_item_edits. המסמך החי גובר על
+  // מה שנאפה בקובץ אתמול בלילה, כדי שגם ביטול ייראה מיד.
+  if ('hide' in ov || 'into' in ov) items.forEach(i => { delete i.x; delete i.to; });
+  const hideReq = new Set((ov.hide || []).map(Number)), intoReq = {};
+  for (const [k, v] of Object.entries(ov.into || {})) intoReq[+k] = +v;
+  for (const [k, v] of Object.entries(intoReq)) {
+    const src = byId[+k], dst = byId[v];
+    if (!src || !dst || +k === v || intoReq[v] || hideReq.has(v)) continue;
+    src.x = 1; src.to = v;
+  }
+  hideReq.forEach(id => { if (byId[id]) byId[id].x = 1; });
   return items;
 }
+/* פריט מוסתר (x) לא מוצג לאישה שעוד לא בחרה בו כלום. אישה שכבר בחרה בו מוצר ממשיכה
+   לראות אותו, כדי שהבחירה שלה לא תיעלם. פריט שאוחד (to) לא מוצג לאף אחת: הבחירות
+   שבו עוברות ליעד (migrateMergedItems).                                            */
+function visibleItems(){
+  return ALL_ITEMS.filter(i => !i.to && (!i.x || (S.sel && S.sel[i.id] || []).length || (S.custom || []).some(c => c.i === i.id)));
+}
+function refreshItems(){ ITEMS = visibleItems(); CATS = [...new Set(ITEMS.map(i => i.c))]; }
 // קטגוריה ששמה שונה: הטבלאות של חודשי הקנייה ושל האייקון מפתוחות בשם המקורי
 let CAT_ORIG = {}, CAT_NEW = {};
 const catKey = c => CAT_ORIG[c] || c;
 function prepareData(){
   STORES = DATA.stores;
   for (const [k, s] of Object.entries(STORES)) { s.id = k; s.days = daysAgo(s.d); s.hidden = s.days > CONFIG.STALE_HIDE_DAYS; s.stale = s.days > CONFIG.STALE_WARN_DAYS; }
-  ITEMS = itemEdits(DATA.items).sort((a, b) => a.id - b.id);
+  ALL_ITEMS = itemEdits(DATA.items).sort((a, b) => a.id - b.id);
   CAT_ORIG = {}; CAT_NEW = {};
-  ITEMS.forEach(i => { if (i.c0 && i.c0 !== i.c) { CAT_ORIG[i.c] = i.c0; CAT_NEW[i.c0] = i.c; } });
+  ALL_ITEMS.forEach(i => { if (i.c0 && i.c0 !== i.c) { CAT_ORIG[i.c] = i.c0; CAT_NEW[i.c0] = i.c; } });
   itemById = {}; modelsByItem = {}; modelById = {}; hiddenByItem = {};
-  ITEMS.forEach(i => { itemById[i.id] = i; modelsByItem[i.id] = []; });
-  CATS = [...new Set(ITEMS.map(i => i.c))];
+  ALL_ITEMS.forEach(i => { itemById[i.id] = i; modelsByItem[i.id] = []; });
+  refreshItems();
   RAW_MODELS = RAW_MODELS || DATA.models;    // המקור נשמר כמו שהוא — התיקונים מוחלים על עותקים, כך שאפשר להחיל מחדש
   RAW_IDS = new Set(RAW_MODELS.map(m => m.id));
   MODELS = [];
@@ -284,6 +302,7 @@ function prepareData(){
     const m = {...raw};
     if (ov.name) m.n = ov.name;
     if (ov.item && itemById[ov.item]) m.i = ov.item;
+    if (itemById[m.i] && itemById[m.i].to && itemById[itemById[m.i].to]) m.i = itemById[m.i].to;   // פריט שאוחד (7ד)
     if (ov.img && isShopifyImg(ov.img)) m.img = ov.img;
     const hs = new Set(ov.hs || []);
     m.offers = Object.entries(m.o).filter(([sid]) => STORES[sid] && !STORES[sid].hidden && !hs.has(sid))
@@ -441,6 +460,26 @@ async function migrateAdminOverrides(){
 }
 /* שורה שמורה שמצביעה על מזהה שהוחלף נכתבת מחדש למזהה הנוכחי — פעם אחת, בכניסה. אחרי
    זה הכינוי כבר לא נדרש לרשימה הזאת, ולכן המנוע יכול לשכוח כינוי ישן אחרי 60 יום. */
+/* פריט שאוחד לתוך פריט אחר (7ד): הבחירות, "כבר יש לי" והמוצרים שהאישה הוסיפה עוברים
+   ליעד, פעם אחת, ונשמרים. ביטול האיחוד לא מחזיר אותם -- הם כבר שמורים ביעד, כמו שהם. */
+function migrateMergedItems(){
+  let changed = false;
+  for (const it of ALL_ITEMS) {
+    const to = it.to; if (!to || !itemById[to]) continue;
+    const moved = S.sel[it.id] || [];
+    if (moved.length) {
+      S.sel[to] = [...(S.sel[to] || []), ...moved.map(p => ({...p, i: to}))];
+      delete S.sel[it.id];
+      if (S.have[to]) delete S.have[to];          // מוצר שנבחר אומר שעוד צריך אותו
+      changed = true;
+    }
+    if (S.have[it.id]) { if (!(S.sel[to] || []).length) S.have[to] = true; delete S.have[it.id]; changed = true; }
+    (S.custom || []).forEach(c => { if (c.i === it.id) { c.i = to; c.c = itemById[to].c; changed = true; } });
+  }
+  if (changed) save();
+  refreshItems();
+  return changed;
+}
 function followAliases(){
   const al = (DATA && DATA.alias) || {}; let changed = false;
   const cur = id => { let x = id, n = 0; while (al[x] && !RAW_IDS.has(x) && n++ < 20) x = al[x]; return x; };
@@ -679,6 +718,7 @@ function enterApp(){
   sb.hidden = !parts.length; sb.textContent = parts.join(' ');
   $('#footNote').innerHTML = `מזהה גרסה: ${VERSION.v}. המחיר הסופי הוא תמיד המחיר באתר החנות.`;
   fixCustomCats();
+  migrateMergedItems();
   followAliases();
   renderAll();
   renderRefer();
@@ -1556,28 +1596,38 @@ function adminStructure(){
   const ov = ovItems();
   const newCats = (ov.cats || {}).add || [];
   const emptyNew = newCats.map(cleanName).filter(c => c && !CATS.includes(c));
-  const byCat = {}; ITEMS.forEach(i => (byCat[i.c] = byCat[i.c] || []).push(i));
+  const byCat = {}; ALL_ITEMS.forEach(i => (byCat[i.c] = byCat[i.c] || []).push(i));
+  const allCats = [...new Set(ALL_ITEMS.map(i => i.c))];
   const catRow = (c, empty) => `<div class="st-row"><div class="st-main">
       <div class="st-t">${catIcon(catKey(c))} ${esc(c)}${CAT_ORIG[c] ? ` <span class="st-s">(היה: ${esc(CAT_ORIG[c])})</span>` : ''}</div>
       <div class="st-s">${empty ? 'חדשה — עוד אין בה תת-קטגוריות' : `${(byCat[c] || []).length} תת-קטגוריות`}</div></div>
       <div class="row-btns"><button type="button" class="btn ghost small" data-cren="${esc(c)}">שינוי שם</button><button type="button" class="btn soft small" data-cadd="${esc(c)}">תת-קטגוריה חדשה</button></div></div>`;
-  const itemRow = it => `<div class="st-row"><div class="st-main">
+  const itemRow = it => {
+    const into = it.to && itemById[it.to];
+    const state = into ? ` · <b>אוחדה לתוך "${esc(into.n)}"</b>` : (it.x ? ' · <b>מוסתרת</b>' : '');
+    const btns = into
+      ? `<button type="button" class="btn ghost small" data-iunmerge="${it.id}">ביטול האיחוד</button>`
+      : `<button type="button" class="btn ghost small" data-iren="${it.id}">שינוי שם</button><button type="button" class="btn ghost small" data-itag="${it.id}">תגית</button>`
+        + `<button type="button" class="btn ghost small" data-ihide="${it.id}">${it.x ? 'החזרה לרשימה' : 'הסתרה'}</button>`
+        + (it.x ? '' : `<button type="button" class="btn ghost small" data-iinto="${it.id}">איחוד לתוך…</button>`);
+    return `<div class="st-row"><div class="st-main">
       <div class="st-t">${esc(it.n)}</div>
-      <div class="st-s"><span class="tag ${TAGS[it.t] || 'opt'}">${esc(it.t || 'מומלץ')}</span> · ${it.nm || 0} מוצרים${it.id >= NEW_ITEM_FLOOR ? ' · נוספה על ידך' : ''}</div></div>
-      <div class="row-btns"><button type="button" class="btn ghost small" data-iren="${it.id}">שינוי שם</button><button type="button" class="btn ghost small" data-itag="${it.id}">תגית</button></div></div>`;
+      <div class="st-s"><span class="tag ${TAGS[it.t] || 'opt'}">${esc(it.t || 'מומלץ')}</span> · ${(modelsByItem[it.id] || []).length} מוצרים${it.id >= NEW_ITEM_FLOOR ? ' · נוספה על ידך' : ''}${state}</div></div>
+      <div class="row-btns">${btns}</div></div>`;
+  };
   // עריכה שהעדכון הלילי דחה — אחרת היא הייתה נעלמת בשקט והמסך היה משקר
   const WHY = {dup_id:'המזהה כבר תפוס', bad_id:'מזהה לא תקין', bad_name:'שם לא תקין (אולי יש בו הערה פנימית)',
                unknown_cat:'הקטגוריה לא קיימת', unknown_item:'תת-הקטגוריה כבר לא קיימת', bad_tag:'תגית לא מוכרת',
-               name_taken:'כבר קיימת קטגוריה בשם הזה'};
+               name_taken:'כבר קיימת קטגוריה בשם הזה', bad_target:'אי אפשר לאחד לתוך פריט מוסתר, לתוך פריט שאוחד או לתוך עצמו'};
   const probs = Object.entries((DATA && DATA.itemedits) || {}).filter(([, v]) => v && v.s !== 'ok');
   openModal(`<h2>מבנה הרשימה</h2>
     <p style="font-size:13.5px;margin-bottom:10px">כאן משנים את השלד של הרשימה — הקטגוריות, תתי-הקטגוריות, השמות והתגיות. השינוי נכנס מיד לכל הנשים. מזהים לא משתנים, ולכן רשימות ששמורות אצל נשים לא נפגעות.</p>
     ${probs.length ? `<div class="notice" style="margin-bottom:12px"><b>${probs.length} עריכות לא נכנסו לעדכון הלילי:</b><br>${probs.map(([k, v]) => `${esc(k)} — ${esc(WHY[v.s] || v.s)}`).join('<br>')}</div>` : ''}
-    <div class="ttl">קטגוריות (${CATS.length + emptyNew.length})</div>
-    ${CATS.map(c => catRow(c, false)).join('')}${emptyNew.map(c => catRow(c, true)).join('')}
+    <div class="ttl">קטגוריות (${allCats.length + emptyNew.length})</div>
+    ${allCats.map(c => catRow(c, false)).join('')}${emptyNew.map(c => catRow(c, true)).join('')}
     <div class="row-btns" style="margin:8px 0 16px"><button type="button" class="btn soft small" id="stAddCat">הוספת קטגוריה</button></div>
-    <div class="ttl">תתי-קטגוריות (${ITEMS.length})</div>
-    ${CATS.map(c => `<div class="st-s" style="margin:10px 0 4px;font-weight:700">${esc(c)}</div>${(byCat[c] || []).map(itemRow).join('')}`).join('')}
+    <div class="ttl">תתי-קטגוריות (${ALL_ITEMS.length})</div>
+    ${allCats.map(c => `<div class="st-s" style="margin:10px 0 4px;font-weight:700">${esc(c)}</div>${(byCat[c] || []).map(itemRow).join('')}`).join('')}
     <div style="display:flex;justify-content:flex-end;margin-top:14px"><button type="button" class="btn soft" id="stClose">סגירה</button></div>`);
   $('#stClose').onclick = () => { STRUCT_SCROLL = 0; closeModal(); };
   $('#stAddCat').onclick = () => { structKeep(); structAddCat(); };
@@ -1585,6 +1635,9 @@ function adminStructure(){
   $$('[data-cadd]', $('#modal')).forEach(b => b.onclick = () => { structKeep(); structAddItem(b.dataset.cadd); });
   $$('[data-iren]', $('#modal')).forEach(b => b.onclick = () => { structKeep(); structRenameItem(+b.dataset.iren); });
   $$('[data-itag]', $('#modal')).forEach(b => b.onclick = () => { structKeep(); structTag(+b.dataset.itag); });
+  $$('[data-ihide]', $('#modal')).forEach(b => b.onclick = () => { structKeep(); structHide(+b.dataset.ihide); });
+  $$('[data-iinto]', $('#modal')).forEach(b => b.onclick = () => { structKeep(); structInto(+b.dataset.iinto); });
+  $$('[data-iunmerge]', $('#modal')).forEach(b => b.onclick = () => { structKeep(); structUnmerge(+b.dataset.iunmerge); });
   if (STRUCT_SCROLL) { const el = $('#modal'); el.scrollTop = STRUCT_SCROLL; requestAnimationFrame(() => { el.scrollTop = STRUCT_SCROLL; }); }
 }
 function structAddCat(){
@@ -1652,6 +1705,40 @@ function structRenameItem(id){
     else { ov.ren = ov.ren || {}; ov.ren[id] = v; }
     closeModal(); saveStructure(`השם שונה ל"${v}"`);
   };
+}
+/* הסתרה ואיחוד של תת-קטגוריה (7ד). שום דבר לא נמחק: המזהה נשאר, והכל הפיך. */
+function structHide(id){
+  const it = itemById[id]; if (!it) return;
+  const hidden = !!it.x;
+  const picked = hidden ? '' : ' אישה שכבר בחרה בה מוצר תמשיך לראות אותה ואת הבחירה שלה.';
+  openModal(`<h2>${hidden ? 'החזרה לרשימה' : 'הסתרה'}</h2><p style="font-size:14px">"${esc(it.n)}" — ${hidden ? 'תחזור להופיע לכל הנשים.' : 'לא תופיע יותר לנשים שבונות רשימה.' + picked}</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn soft" id="stCancel">ביטול</button><button type="button" class="btn primary" id="stSave">${hidden ? 'החזרה' : 'הסתרה'}</button></div>`);
+  $('#stCancel').onclick = adminStructure;
+  $('#stSave').onclick = () => {
+    const ov = ovItems();
+    const cur = new Set((ov.hide || []).map(Number));
+    if (hidden) cur.delete(id); else cur.add(id);
+    ov.hide = [...cur].sort((a, b) => a - b);
+    closeModal(); saveStructure(hidden ? `"${it.n}" חזרה לרשימה` : `"${it.n}" הוסתרה`);
+  };
+}
+function structInto(id){
+  const it = itemById[id]; if (!it) return;
+  const targets = ALL_ITEMS.filter(i => i.id !== id && !i.x && !i.to);
+  openModal(`<h2>איחוד לתוך תת-קטגוריה אחרת</h2><p style="font-size:14px">כל המוצרים של "${esc(it.n)}" יעברו לתת-הקטגוריה שתבחר, ו"${esc(it.n)}" תרד מהרשימה. מוצרים שנשים כבר בחרו בה, ו"כבר יש לי", יעברו איתם כשהן ייכנסו לכלי. אפשר לבטל, אבל בחירות שכבר עברו נשארות ביעד.</p>
+    <div class="field"><label for="stInto">לאן?</label><select id="stInto">${targets.map(t => `<option value="${t.id}"${t.c === it.c && !targets.some(x => x.c === it.c && x.id < t.id) ? ' selected' : ''}>${esc(t.c)} — ${esc(t.n)}</option>`).join('')}</select></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn soft" id="stCancel">ביטול</button><button type="button" class="btn primary" id="stSave">איחוד</button></div>`);
+  $('#stCancel').onclick = adminStructure;
+  $('#stSave').onclick = () => {
+    const to = +$('#stInto').value, dst = itemById[to]; if (!dst) return;
+    const ov = ovItems(); ov.into = {...(ov.into || {}), [id]: to};
+    closeModal(); saveStructure(`"${it.n}" אוחדה לתוך "${dst.n}"`);
+  };
+}
+function structUnmerge(id){
+  const it = itemById[id]; if (!it) return;
+  const ov = ovItems(); const into = {...(ov.into || {})}; delete into[id]; ov.into = into;
+  saveStructure(`"${it.n}" חזרה להיות תת-קטגוריה נפרדת`);
 }
 function structTag(id){
   const it = itemById[id]; if (!it) return;
