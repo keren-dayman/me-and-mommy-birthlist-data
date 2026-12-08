@@ -2,6 +2,37 @@
  "schema": 1,
  "runs": [
   {
+   "at": "2026-12-08T14:22:33Z",
+   "ok": true,
+   "run": "48080182259",
+   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/48080182259",
+   "trigger": "schedule",
+   "counts": {
+    "models": 4611,
+    "offers": 5257,
+    "multiStore": 460,
+    "review": 19,
+    "manual": 7,
+    "fixes": 726
+   },
+   "stores": {
+    "shilav": 6275,
+    "babystar": 3135,
+    "motsesim": 3696,
+    "agalease": 3986,
+    "minene": 5278,
+    "superpharm": 1335
+   },
+   "built": "2026-12-08T14:22:25Z",
+   "warn": [
+    {
+     "s": "superpharm",
+     "age": 23,
+     "hideIn": 7
+    }
+   ]
+  },
+  {
    "at": "2026-12-07T13:18:04Z",
    "ok": true,
    "run": "47828574240",
@@ -1428,16 +1459,7 @@
     "superpharm": 1326
    },
    "built": "2026-10-17T12:08:38Z"
-  },
-  {
-   "at": "2026-10-17T10:47:58Z",
-   "ok": false,
-   "run": "39026230350",
-   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/39026230350",
-   "trigger": "schedule",
-   "step": "bundle-tests",
-   "error": "FAIL t_health_main_records_a_failed_mirror_and_writes_the_alerts_file -- [{'s': 'minene', 'age': 25, 'hideIn': 5}, {'s': 'shilav', 'age': 22, 'hideIn': 8}]"
   }
  ],
- "updated": "2026-12-07T13:18:04Z"
+ "updated": "2026-12-08T14:22:33Z"
 }
