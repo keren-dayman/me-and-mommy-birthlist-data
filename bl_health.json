@@ -2,6 +2,15 @@
  "schema": 1,
  "runs": [
   {
+   "at": "2026-12-12T18:04:59Z",
+   "ok": false,
+   "run": "49007634982",
+   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/49007634982",
+   "trigger": "schedule",
+   "step": "live-refresh",
+   "error": "requests.exceptions.HTTPError: 403 Client Error: Forbidden for url: https://www.shilav.co.il/products.json?limit=1"
+  },
+  {
    "at": "2026-12-11T19:29:48Z",
    "ok": true,
    "run": "48858331922",
@@ -1471,31 +1480,7 @@
     "superpharm": 1141
    },
    "built": "2026-10-20T08:31:44Z"
-  },
-  {
-   "at": "2026-10-19T08:51:38Z",
-   "ok": true,
-   "run": "39225442533",
-   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/39225442533",
-   "trigger": "schedule",
-   "counts": {
-    "models": 3029,
-    "offers": 3494,
-    "multiStore": 330,
-    "review": 1,
-    "manual": 8,
-    "fixes": 702
-   },
-   "stores": {
-    "shilav": 6367,
-    "babystar": 3103,
-    "motsesim": 3748,
-    "agalease": 4274,
-    "minene": 5084,
-    "superpharm": 1141
-   },
-   "built": "2026-10-19T08:51:32Z"
   }
  ],
- "updated": "2026-12-11T19:29:48Z"
+ "updated": "2026-12-12T18:04:59Z"
 }
