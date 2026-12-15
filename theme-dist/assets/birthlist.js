@@ -480,6 +480,26 @@ function migrateMergedItems(){
   refreshItems();
   return changed;
 }
+/* מוצר שעבר לתת-קטגוריה אחרת (כללי זיהוי חדשים או העברה של המנהל, מסמך 69): הבחירה של האישה
+   שמורה תחת תת-הקטגוריה הישנה, והחדשה נראתה "פתוחה". הבחירה עוברת לתת-הקטגוריה הנוכחית של המוצר,
+   פעם אחת, ונשמרת. רק כשהיעד קיים, לא אוחד ולא מוסתר — אחרת הבחירה נשארת במקומה, כמו קודם.
+   רץ אחרי followAliases, כך שגם בחירה שמזהה המוצר שלה התחלף מוצאת את המוצר.                    */
+function migrateMovedPicks(){
+  let changed = false;
+  for (const [key, arr] of Object.entries(S.sel || {})) {
+    const src = +key, stay = [];
+    for (const p of arr) {
+      const m = p && p.m && modelById[p.m], dst = m && m.i, it = dst && itemById[dst];
+      if (!m || dst === src || !it || it.to || it.x) { stay.push(p); continue; }
+      (S.sel[dst] ||= []).push({...p, i: dst});
+      if (S.have[dst]) delete S.have[dst];        // מוצר שנבחר אומר שעוד צריך אותו
+      changed = true;
+    }
+    if (stay.length !== arr.length) { if (stay.length) S.sel[key] = stay; else delete S.sel[key]; }
+  }
+  if (changed) { save(); refreshItems(); }
+  return changed;
+}
 function followAliases(){
   const al = (DATA && DATA.alias) || {}; let changed = false;
   const cur = id => { let x = id, n = 0; while (al[x] && !RAW_IDS.has(x) && n++ < 20) x = al[x]; return x; };
@@ -538,7 +558,7 @@ async function flushSaveNow(){
 // הרשימה כפי שהיא בשרת (אחרי conflict): מחליפה את המקומית, ומיידעת. הגרסה מתעדכנת כדי שהשמירה הבאה תעבור.
 function applyServerList(list, rev){
   LIST_DIRTY = false; LAST_LIST_ERR = ''; LIST_REV = rev || null;
-  if (list) { S = normalize(list); GIFT_LINK_TOKEN = null; if (!$('#app').hidden) { fixCustomCats(); followAliases(); renderAll(); } }
+  if (list) { S = normalize(list); GIFT_LINK_TOKEN = null; if (!$('#app').hidden) { fixCustomCats(); followAliases(); migrateMovedPicks(); renderAll(); } }
   showSaveBar(false);
   toast('הרשימה עודכנה ממכשיר אחר — מוצגת הגרסה העדכנית');
 }
@@ -720,6 +740,7 @@ function enterApp(){
   fixCustomCats();
   migrateMergedItems();
   followAliases();
+  migrateMovedPicks();
   renderAll();
   renderRefer();
   if (IS_ADMIN) migrateAdminOverrides();
