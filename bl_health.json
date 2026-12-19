@@ -2,6 +2,34 @@
  "schema": 1,
  "runs": [
   {
+   "at": "2026-12-19T21:29:18Z",
+   "ok": true,
+   "run": "50541809468",
+   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/50541809468",
+   "trigger": "schedule",
+   "counts": {
+    "models": 4593,
+    "offers": 5280,
+    "multiStore": 488,
+    "review": 15,
+    "manual": 0,
+    "fixes": 757
+   },
+   "stores": {
+    "shilav": 6304,
+    "babystar": 3160,
+    "motsesim": 3728,
+    "agalease": 3963,
+    "minene": 5337,
+    "superpharm": 1328
+   },
+   "built": "2026-12-19T21:29:06Z",
+   "fallback": [
+    "shilav",
+    "babystar"
+   ]
+  },
+  {
    "at": "2026-12-19T10:53:00Z",
    "ok": true,
    "run": "50478317908",
@@ -1484,31 +1512,7 @@
     "superpharm": 1141
    },
    "built": "2026-10-30T10:00:19Z"
-  },
-  {
-   "at": "2026-10-29T09:57:34Z",
-   "ok": true,
-   "run": "40853358095",
-   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/40853358095",
-   "trigger": "schedule",
-   "counts": {
-    "models": 2980,
-    "offers": 3433,
-    "multiStore": 322,
-    "review": 3,
-    "manual": 8,
-    "fixes": 702
-   },
-   "stores": {
-    "shilav": 6408,
-    "babystar": 3077,
-    "motsesim": 3703,
-    "agalease": 3999,
-    "minene": 5084,
-    "superpharm": 1141
-   },
-   "built": "2026-10-29T09:57:28Z"
   }
  ],
- "updated": "2026-12-19T10:53:00Z"
+ "updated": "2026-12-19T21:29:18Z"
 }
