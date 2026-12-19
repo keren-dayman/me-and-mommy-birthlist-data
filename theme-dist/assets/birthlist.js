@@ -284,6 +284,9 @@ function refreshItems(){ ITEMS = visibleItems(); CATS = [...new Set(ITEMS.map(i 
 // קטגוריה ששמה שונה: הטבלאות של חודשי הקנייה ושל האייקון מפתוחות בשם המקורי
 let CAT_ORIG = {}, CAT_NEW = {};
 const catKey = c => CAT_ORIG[c] || c;
+/* סדר ההצעות של מוצר (א3, מסמך 74): קודם חנויות שבהן יש מלאי, ובתוכן מהזולה. עד 19.12 הסדר היה
+   מחיר קודם — וב-65 מוצרים המחיר "מ-" והחנות המומלצת היו של חנות שהמוצר אזל בה. */
+const offerOrder = (a, b) => (b.a - a.a) || (a.p - b.p);
 function prepareData(){
   STORES = DATA.stores;
   for (const [k, s] of Object.entries(STORES)) { s.id = k; s.days = daysAgo(s.d); s.hidden = s.days > CONFIG.STALE_HIDE_DAYS; s.stale = s.days > CONFIG.STALE_WARN_DAYS; }
@@ -307,7 +310,7 @@ function prepareData(){
     const hs = new Set(ov.hs || []);
     m.offers = Object.entries(m.o).filter(([sid]) => STORES[sid] && !STORES[sid].hidden && !hs.has(sid))
       .map(([sid, o]) => ({sid, p:o.p, px:o.px, a:o.a === 1, u:(ov.url && ov.url[sid]) || o.u}))
-      .sort((a, b) => (a.p - b.p) || (b.a - a.a));
+      .sort(offerOrder);
     if (!m.offers.length) continue;
     m.best = m.offers[0];
     m.min = m.offers[0].p;
@@ -332,7 +335,7 @@ function prepareData(){
    רק חנויות שעוד אין לו, וממשיכה להצביע עליו (כינוי) — כדי שרשימה שנשמרה עליה
    לא תתרוקן. חציית פריטים נדחית, בדיוק כמו במנוע. */
 function recalcModel(m){
-  m.offers.sort((a, b) => (a.p - b.p) || (b.a - a.a));
+  m.offers.sort(offerOrder);
   m.best = m.offers[0]; m.min = m.offers[0].p;
   m.maxP = Math.max(...m.offers.map(o => o.p)); m.nStores = m.offers.length;
 }
@@ -532,6 +535,14 @@ let saveT;
       האחרון לא נכתב מעליה בשקט. "האחרון דורס" הפך ל"הראשון נשמר, השני רואה".                    */
 let LIST_LOADED = false, LIST_DIRTY = false, LIST_SAVING = false, LAST_LIST_ERR = '', LIST_REV = null;
 let SAVE_INFLIGHT = null;   // ה-Promise של השמירה שבדרך — מי שצריך את השרת "שקט" מחכה לו (flushSaveNow)
+/* א2 (מסמך 74): הגרסאות שהלשונית הזו עצמה כתבה לשרת. שמירת יציאה (keepalive) שיוצאת בזמן ששמירה רגילה
+   עוד בדרך נושאת את הגרסה הקודמת, והשרת עונה conflict — מול השמירה שלנו, לא מול מכשיר אחר. אם הגרסה
+   שהשרת מחזיר היא אחת שלנו, זו לא התנגשות: מעדכנים את הגרסה ושולחים שוב את מה שיש עכשיו, בלי לזרוק את
+   השינוי ובלי "עודכן ממכשיר אחר". התנגשות אמיתית (גרסה שלא כתבנו) — כמו קודם.                        */
+const OWN_REVS = new Set();
+const ownRev = rev => { if (rev) { OWN_REVS.add(rev); if (OWN_REVS.size > 50) OWN_REVS.delete(OWN_REVS.values().next().value); } };
+const selfConflict = res => !!(res && res.conflict && res.rev && OWN_REVS.has(res.rev));
+let SELF_RETRIES = 0;
 const canSave = () => !!USER && LIST_LOADED;
 function save(){ if (!canSave()) return; LIST_DIRTY = true; clearTimeout(saveT); saveT = setTimeout(flushSave, 150); }
 function flushSave(){
@@ -540,8 +551,9 @@ function flushSave(){
   LIST_SAVING = true; LIST_DIRTY = false;
   SAVE_INFLIGHT = Identity.saveList(USER.id, S, {rev: LIST_REV}).then(res => {
     LIST_SAVING = false; SAVE_INFLIGHT = null;
-    if (res && res.ok) { if (res.rev) LIST_REV = res.rev; LAST_LIST_ERR = ''; showSaveBar(false); if (LIST_DIRTY) flushSave(); return; }
-    if (res && res.conflict) { applyServerList(res.list, res.rev); return; }
+    if (res && res.ok) { if (res.rev) { LIST_REV = res.rev; ownRev(res.rev); } SELF_RETRIES = 0; LAST_LIST_ERR = ''; showSaveBar(false); if (LIST_DIRTY) flushSave(); return; }
+    if (selfConflict(res) && SELF_RETRIES < 3) { SELF_RETRIES++; LIST_REV = res.rev; LIST_DIRTY = true; flushSave(); return; }
+    if (res && res.conflict) { SELF_RETRIES = 0; applyServerList(res.list, res.rev); return; }
     LIST_DIRTY = true; LAST_LIST_ERR = (res && res.err) || '';
     console.warn('[birthlist] list save failed:', LAST_LIST_ERR);
     if ($('#saveBar').hidden) toast('השמירה נכשלה — השינויים האחרונים לא נשמרו');
@@ -569,7 +581,19 @@ function saveOnLeave(){
   if (!canSave() || !(LIST_DIRTY || saveT)) return;
   clearTimeout(saveT); saveT = null; LIST_DIRTY = false;
   // אם בכל זאת נכשל (והעמוד עדיין חי, למשל חזרה מאפליקציה אחרת) — הפס יופיע והשינוי יישמר בניסיון הבא
-  Identity.saveList(USER.id, S, {keepalive:true, rev: LIST_REV}).then(res => { if (res && res.ok) { if (res.rev) LIST_REV = res.rev; return; } if (res && res.conflict) { applyServerList(res.list, res.rev); return; } LIST_DIRTY = true; LAST_LIST_ERR = (res && res.err) || ''; showSaveBar(true); });
+  // שמירה רגילה שעוד בדרך: השמירה הזו יוצאת עם הגרסה שלפניה, ואם תיענה conflict מול השמירה שלנו — נשלחת שוב (א2)
+  // התשובה של השמירה שבדרך יכולה להגיע אחרי ה-conflict — לכן מחכים לה לפני שמחליטים אם הגרסה שלנו.
+  const pending = SAVE_INFLIGHT || Promise.resolve();
+  const send = retry => Identity.saveList(USER.id, S, {keepalive:true, rev: LIST_REV}).then(res => {
+    if (res && res.ok) { if (res.rev) { LIST_REV = res.rev; ownRev(res.rev); } return; }
+    if (res && res.conflict && retry) return pending.then(() => {
+      if (selfConflict(res)) { LIST_REV = res.rev; return send(false); }
+      applyServerList(res.list, res.rev);
+    });
+    if (res && res.conflict) { applyServerList(res.list, res.rev); return; }
+    LIST_DIRTY = true; LAST_LIST_ERR = (res && res.err) || ''; showSaveBar(true);
+  });
+  send(true);
 }
 // מחיקת הרשימה (שלב 6, החלטת דניאל 29.9): הרשימה, התאריך ותפיסות המתנות נמחקות מהשרת; קישור
 // המתנות מפסיק לעבוד; החשבון בחנות נשאר. אחרי המחיקה — שאלות הפתיחה מחדש, על אותו חשבון.
@@ -837,14 +861,23 @@ $$('#tabs [role=tab]').forEach(b => b.onclick = () => showView(b.dataset.view));
 $('#fabAdd').onclick = () => openManual(null);
 
 /* ---------- שורות הרשימה (כל מה שנבחר, מכל הסוגים) ---------- */
+/* החנות של בחירה: זו שנבחרה. אם היא כבר לא מוכרת את המוצר (ירדה מהפיד, הוסתרה אחרי 30 יום בלי
+   סריקה, או שהמנהל הסתיר אותה במוצר) — ההצעה הטובה שנשארה במוצר (במלאי, ואז הזולה), במקום "כבר לא
+   זמין" ומחיר 0. הבחירה השמורה (p.s) לא משתנה, כך שכשהחנות חוזרת הבחירה חוזרת אליה לבד (מסמך 74 א1).
+   swapped = מוצג מחיר מחנות אחרת מזו שנבחרה. מוצר שנעלם מכל החנויות → o = null, כמו קודם.          */
+function pickOffer(m, p){
+  if (!m || !m.offers || !m.offers.length) return { o: null, swapped: false };
+  const o = m.offers.find(x => x.sid === p.s);
+  return o ? { o, swapped: false } : { o: m.offers[0], swapped: true };
+}
 function lines(st = S){
   const out = [];
   for (const [iid, picks] of Object.entries(st.sel)) {
     const it = itemById[iid]; if (!it || st.have[iid]) continue;
     for (const p of picks) {
-      const m = modelById[p.m]; const o = m && m.offers.find(x => x.sid === p.s);
+      const m = modelById[p.m]; const { o, swapped } = pickOffer(m, p);
       if (!m || !o) { out.push({key:'p' + p.id, pick:p, itemId:+iid, item:it, cat:it.c, name:p.name || it.n, store:p.sname || '', price:0, qty:p.q || 1, who:p.who || 'me', bought:!!p.b, missing:true, model:null}); continue; }
-      out.push({key:'p' + p.id, pick:p, itemId:+iid, item:it, cat:it.c, name:m.n, brand:m.brand, store:STORES[o.sid].n, sid:o.sid, price:(p.pp != null ? +p.pp : o.p), storeP:o.p, personal:p.pp != null, px:o.px, qty:p.q || 1, who:p.who || 'me', bought:!!p.b, model:m, offer:o, url:o.u, img:m.img});
+      out.push({key:'p' + p.id, pick:p, itemId:+iid, item:it, cat:it.c, name:m.n, brand:m.brand, store:STORES[o.sid].n, sid:o.sid, price:(p.pp != null ? +p.pp : o.p), storeP:o.p, personal:p.pp != null, px:o.px, qty:p.q || 1, who:p.who || 'me', bought:!!p.b, model:m, offer:o, url:o.u, img:m.img, swapped});
     }
   }
   for (const c of st.custom) { const it = c.i ? itemById[c.i] : null; if (it && st.have[it.id]) continue; out.push({key:'c' + c.id, custom:c, itemId:c.i || null, item:it, cat:it ? it.c : c.c, name:c.name, store:c.store || 'חנות אחרת', price:+c.price || 0, qty:c.q || 1, who:c.who || 'me', bought:!!c.b, url:c.url, model:null}); }
@@ -933,12 +966,17 @@ function whoRow(key, who){ return `<div class="who" role="group" aria-label="מ�
 function qtyCtl(key, q){ return `<span class="qty" aria-label="כמות"><button type="button" data-act="qty" data-key="${key}" data-d="-1" aria-label="פחות">−</button><span class="num">${q}</span><button type="button" data-act="qty" data-key="${key}" data-d="1" aria-label="יותר">+</button></span>`; }
 function removeBtn(key){ return `<button type="button" class="btn small ghost" data-act="remove" data-key="${key}" style="color:var(--rose)">הסרה</button>`; }
 function renderPick(it, p){
-  const m = modelById[p.m], o = m && m.offers.find(x => x.sid === p.s), q = p.q || 1, key = 'p' + p.id;
+  const m = modelById[p.m], { o, swapped } = pickOffer(m, p), q = p.q || 1, key = 'p' + p.id;
   if (!m || !o) return `<div class="pick" data-key="${key}"><span class="thumb">${ic('i-bottle')}</span><div class="top"><span><b>${esc(p.name || 'המוצר שנבחר')}</b><span class="v">המוצר הזה כבר לא זמין בחנויות שאנחנו בודקים</span></span></div><div class="row">${removeBtn(key)}</div></div>`;
   const my = p.pp != null, unit = my ? +p.pp : o.p, bought = !!p.b;
   return `<div class="pick ${bought ? 'bought' : ''}" data-key="${key}">${thumb(m.img)}<div class="top"><span><b>${esc(m.n)}</b><span class="v">${m.brand ? esc(m.brand) + ' · ' : ''}${fmtChecked(STORES[o.sid].d)}${my ? ` · <b style="color:var(--sage)">המחיר שלי</b> · בחנות: ${nis(o.p)}` : ''}</span>${boughtTag(p)}</span><span class="price num">${q > 1 ? nis(unit * q) : (my ? nis(unit) : priceLabel(o))}<button type="button" class="pedit" data-act="price" data-key="${key}" title="יש לי הנחה — לעדכן מחיר" aria-label="עריכת מחיר">✎</button></span></div>
     <div class="row">${storeChip(o.sid)}${qtyCtl(key, q)}${q > 1 ? `<span class="muted" style="font-size:13px">${my ? nis(unit) : priceLabel(o)} ליח׳</span>` : ''}<a href="${esc(o.u)}" target="_blank" rel="noopener" style="font-size:14px;font-weight:600">לחנות</a>${removeBtn(key)}</div>
-    ${giftBadge(key, q, true)}${whoRow(key, p.who || 'me')}</div>`;
+    ${swapped ? swapNote(key, p, o) : ''}${giftBadge(key, q, true)}${whoRow(key, p.who || 'me')}</div>`;
+}
+// א1 (מסמך 74): החנות שנבחרה כבר לא מוכרת את המוצר — מוצג המחיר בחנות אחרת, ואפשר לקבע אותה בלחיצה
+function swapNote(key, p, o){
+  const was = (STORES[p.s] && STORES[p.s].n) || p.sname || 'החנות שבחרת';
+  return `<div class="notice swapnote" style="margin:6px 0 0;font-size:13px">החנות שבחרת (${esc(was)}) כבר לא מוכרת את המוצר — מוצג המחיר ב${esc(STORES[o.sid].n)}. <button type="button" class="btn ghost small" data-act="swapstore" data-key="${key}" style="padding:2px 8px">לעבור ל${esc(STORES[o.sid].n)}</button></div>`;
 }
 function renderCustomPick(c){
   const key = 'c' + c.id, q = c.q || 1, bought = !!c.b;
@@ -988,6 +1026,7 @@ function bindList(){
     else if (act === 'manual') openManual(id);
     else if (act === 'price') openPriceEdit(key, id);
     else if (act === 'remove') { const f = findByKey(key); if (f.custom) S.custom = S.custom.filter(c => c !== f.custom); else if (f.pick) { S.sel[f.iid] = f.picks.filter(p => p !== f.pick); if (!S.sel[f.iid].length) delete S.sel[f.iid]; } save(); id != null ? rerenderItem(id) : renderList(); toast('הוסר מהרשימה'); }
+    else if (act === 'swapstore') { const f = findByKey(key), pk = f.pick; if (!pk) return; const o = pickOffer(modelById[pk.m], pk).o; if (!o) return; pk.s = o.sid; pk.sname = STORES[o.sid].n; save(); id != null ? rerenderItem(id) : renderList(); toast(`הבחירה עברה ל${STORES[o.sid].n} ✓`); }
     else if (act === 'qty') { const f = findByKey(key), t = f.custom || f.pick; if (!t) return; t.q = Math.max(1, (t.q||1) + +b.dataset.d); save(); id != null ? rerenderItem(id) : renderList(); }
   });
   $$('#cats [data-who]').forEach(b => b.onclick = () => {
@@ -1962,7 +2001,7 @@ function adminManualProducts(){
 function openPriceEdit(key, itemId){
   const f = findByKey(key), t = f.custom || f.pick; if (!t) return;
   const isPick = !!f.pick; let storeP = null;
-  if (isPick) { const m = modelById[t.m], o = m && m.offers.find(x => x.sid === t.s); storeP = o ? o.p : null; }
+  if (isPick) { const o = pickOffer(modelById[t.m], t).o; storeP = o ? o.p : null; }
   const cur = isPick ? (t.pp != null ? t.pp : storeP) : (+t.price || 0);
   openModal(`<h2>המחיר שלי</h2><p>יש לכם הנחת מועדון או קופון? רשמו את המחיר שתשלמו בפועל — הוא ייכנס לסיכום ולפריסה החודשית. נשמר רק ברשימה שלכם.${storeP != null ? ` המחיר בחנות: <b class="num">${nis(storeP)}</b>.` : ''}</p>
     <div class="field"><label for="ppVal">מחיר ליחידה (₪)</label><input id="ppVal" type="number" min="0" step="0.1" inputmode="decimal" value="${cur ?? ''}"></div>
@@ -2207,7 +2246,7 @@ async function fetchGiftLink(rotate, retry = true){
     if (d && d.error === 'conflict' && retry) { applyServerList(d.list, d.updatedAt); return fetchGiftLink(rotate, false); }
     if (!d || !d.ok) return null;
     if (S.profile && d.salt) S.profile.giftSalt = d.salt; // מסונכרן — כך שהשמירה הבאה לא תדרוס את הסאלט החדש
-    if (d.updatedAt) LIST_REV = d.updatedAt;              // הכתיבה של המלח = גרסה חדשה בשרת
+    if (d.updatedAt) { LIST_REV = d.updatedAt; ownRev(d.updatedAt); }   // הכתיבה של המלח = גרסה חדשה בשרת, שלנו
     return d.token;
   } catch(e) { return null; }
 }
@@ -2304,7 +2343,7 @@ const GUEST_ROWS = {};
 function openStoresModal(g){
   if (!g) return;
   const m = g.model;
-  const offers = m ? m.offers.filter(o => STORES[o.sid] && !STORES[o.sid].hidden).slice().sort((a, b) => a.p - b.p) : [];
+  const offers = m ? m.offers.filter(o => STORES[o.sid] && !STORES[o.sid].hidden).slice().sort(offerOrder) : [];
   if (!offers.length) { if (g.url) window.open(g.url, '_blank', 'noopener'); return; }
   const min = offers[0].p, many = offers.length > 1, allSame = offers.every(o => o.p === min);
   openModal(`<h2 style="font-size:20px">${esc(g.name)}</h2>
