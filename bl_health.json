@@ -2,6 +2,15 @@
  "schema": 1,
  "runs": [
   {
+   "at": "2027-01-01T17:34:11Z",
+   "ok": false,
+   "run": "53173951794",
+   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/53173951794",
+   "trigger": "schedule",
+   "step": "live-refresh",
+   "error": "RuntimeError: 4 stores failed at once (shilav, babystar, motsesim, agalease) -- a network problem, not a store; nothing will be published"
+  },
+  {
    "at": "2027-01-01T16:14:59Z",
    "ok": true,
    "run": "53164013968",
@@ -1547,16 +1556,7 @@
      "hideIn": 2
     }
    ]
-  },
-  {
-   "at": "2026-11-15T10:50:25Z",
-   "ok": false,
-   "run": "43705845476",
-   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/43705845476",
-   "trigger": "schedule",
-   "step": "live-refresh",
-   "error": "RESULT    : FAIL — nothing was built, nothing will be published"
   }
  ],
- "updated": "2027-01-01T16:14:59Z"
+ "updated": "2027-01-01T17:34:11Z"
 }
