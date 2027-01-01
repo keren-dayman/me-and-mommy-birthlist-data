@@ -2,6 +2,32 @@
  "schema": 1,
  "runs": [
   {
+   "at": "2027-01-01T16:14:59Z",
+   "ok": true,
+   "run": "53164013968",
+   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/53164013968",
+   "trigger": "workflow_dispatch",
+   "counts": {
+    "models": 4670,
+    "offers": 5394,
+    "multiStore": 511,
+    "review": 18,
+    "manual": 0,
+    "fixes": 765,
+    "out": 1284,
+    "gone": 315
+   },
+   "stores": {
+    "shilav": 6357,
+    "babystar": 3154,
+    "motsesim": 3802,
+    "agalease": 3995,
+    "minene": 5337,
+    "superpharm": 1328
+   },
+   "built": "2027-01-01T16:14:10Z"
+  },
+  {
    "at": "2026-12-31T23:44:29Z",
    "ok": true,
    "run": "53057017113",
@@ -1530,16 +1556,7 @@
    "trigger": "schedule",
    "step": "live-refresh",
    "error": "RESULT    : FAIL — nothing was built, nothing will be published"
-  },
-  {
-   "at": "2026-11-14T13:36:39Z",
-   "ok": false,
-   "run": "43600441112",
-   "url": "https://github.com/keren-dayman/me-and-mommy-birthlist/actions/runs/43600441112",
-   "trigger": "schedule",
-   "step": "live-refresh",
-   "error": "RESULT    : FAIL — nothing was built, nothing will be published"
   }
  ],
- "updated": "2026-12-31T23:44:29Z"
+ "updated": "2027-01-01T16:14:59Z"
 }
